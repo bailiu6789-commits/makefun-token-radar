@@ -791,7 +791,7 @@
     }
 
     var board = rows.map(function (row) {
-      return { rank: row.rank, slug: row.slug, implied_value_usd: row.implied_value_usd, farm_steps: row.farm_steps };
+      return { rank: row.rank, slug: row.slug, name: row.name, implied_value_usd: row.implied_value_usd, farm_steps: row.farm_steps };
     });
 
     // Clean valModel for JSON serialization (drop XFull/yAll arrays)

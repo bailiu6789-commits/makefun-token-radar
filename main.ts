@@ -39,6 +39,7 @@ function validateBoard(board: any[], snapshot: any): string | null {
     if (seen.has(r.slug)) return `duplicate slug ${r.slug}`;
     seen.add(r.slug);
     if (r.rank !== i + 1) return `rank mismatch at ${i}: got ${r.rank}`;
+    if (typeof r.name !== 'string' || r.name.trim().length < 1 || r.name.trim().length > 200) return `invalid name at ${r.slug}`;
     if (!Number.isInteger(r.implied_value_usd) || r.implied_value_usd < 1 || r.implied_value_usd > 1e14) {
       return `invalid implied_value_usd at ${r.slug}: ${r.implied_value_usd}`;
     }
