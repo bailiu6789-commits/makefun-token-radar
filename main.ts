@@ -93,9 +93,11 @@ if (err !== null) {
 }
 
 mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-const safeData = JSON.stringify(radar).replace(/</g, '\\u003c');
-writeFileSync(join(outDir, 'data.js'), `window.RADAR = ${safeData};\n`);
+const boardJson = `${JSON.stringify({ rows: board })}\n`;
+writeFileSync(join(outDir, 'board.json'), boardJson);
+const safeSnap = JSON.stringify(snapshot).replace(/</g, '\\u003c');
+const safeSeal = JSON.stringify(radar.seal).replace(/</g, '\\u003c');
+writeFileSync(join(outDir, 'data.js'), `window.SNAPSHOT = ${safeSnap};\nwindow.BOARD_SEAL = ${safeSeal};\n`);
 
 const dashFiles = copyDir(join(here, 'dashboard'), join(outDir, 'dashboard'));
 const shotFiles = copyDir(join(here, 'screenshots'), join(outDir, 'screenshots'));
@@ -124,6 +126,6 @@ const dossier = buildDossier(outDir, {
 writeFileSync(join(outDir, 'dossier.json'), dossier);
 
 process.stdout.write(
-  `token-radar: ${radar.audit.total_snapshot} snapshot -> ${radar.audit.ranked_pre_token} pre-token (${radar.audit.watchlist_count} watchlist + ${radar.audit.early_count} early), ${radar.audit.live_tokens} live comps, ${radar.audit.excluded_derivatives} filtered\n` +
+  `token-radar: ${radar.audit.total_snapshot} snapshot -> ${radar.audit.ranked_pre_token} pre-token (${radar.audit.watchlist_count} watchlist + ${radar.audit.off_wl_large_count} off-wl + ${radar.audit.early_count} early), ${radar.audit.live_tokens} live comps, ${radar.audit.excluded_derivatives} filtered\n` +
   `token-radar: wrote board.json, data.js, dashboard (${dashFiles.length} files), screenshots (${shotFiles.length} files), dossier.json (${Buffer.byteLength(dossier)} bytes)\n`,
 );
