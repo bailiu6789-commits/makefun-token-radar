@@ -1,24 +1,21 @@
-// Meridian Token Launch Radar v5 — Live Browser-Refitted Evidence-First Controller
+// Meridian Token Launch Radar v6 — Live Browser-Refitted Evidence-First Controller
 (function () {
 'use strict';
 
-const SNAP = window.SNAPSHOT, SEAL_REF = window.BOARD_SEAL, MODEL = window.TOKEN_RADAR_MODEL, rootEl = document.getElementById('app');
+const SNAP = window.SNAPSHOT, SEAL = window.BOARD_SEAL, MODEL = window.TOKEN_RADAR_MODEL, rootEl = document.getElementById('app');
 if (!SNAP || !MODEL || !rootEl) return;
 
-// Live browser refit directly from frozen snapshot — verifies checksum === board.json
 const BUILT = MODEL.buildRadarModel(SNAP), DATA = BUILT.radar, BOARD = BUILT.board;
-const SEAL_OK = !SEAL_REF || (DATA.seal.checksum === SEAL_REF.checksum && DATA.seal.rows === SEAL_REF.rows && DATA.seal.total_implied_usd === SEAL_REF.total_implied_usd);
+const SEAL_OK = !SEAL || (DATA.seal.checksum === SEAL.checksum && DATA.seal.rows === SEAL.rows && DATA.seal.total_implied_usd === SEAL.total_implied_usd);
 
 const st = { tab: 'radar', view: 'board', sliders: false, ev: true, tier: 'all', verdict: 'all', macro: 'all', q: '', sort: 'rank', dir: 1, sel: DATA.rows[0]?.slug || null, cmp: [], cap: DATA.params.userCapital, share: DATA.params.airdropSharePct, act: DATA.params.activeTvlSharePct, ow: DATA.params.oddsWeight };
 
 (function parseHash() {
- const raw = (location.hash || '').replace(/^#/, '');
- if (!raw) return;
- const p = new URLSearchParams(raw);
+ const p = new URLSearchParams((location.hash || '').replace(/^#/, ''));
  ['tab', 'view', 'tier', 'verdict', 'macro', 'sort'].forEach((k) => { if (p.get(k)) st[k] = p.get(k); });
  if (p.get('sliders') === '1') st.sliders = true;
  if (p.get('ev') === '0') st.ev = false;
- if (p.get('dir')) st.dir = Number(p.get('dir')) || -1;
+ if (p.get('dir')) st.dir = +p.get('dir') || -1;
  if (p.get('p')) { st.sel = p.get('p'); if (!p.get('view')) st.view = 'split'; }
  if (p.get('cmp')) st.cmp = p.get('cmp').split(',').filter(Boolean).slice(0, 3);
 })();
@@ -52,19 +49,18 @@ const btn = (c, t, fn) => el('button', { class: c, text: t, onclick: fn });
 const tbl = (title, meta, heads, rows) => div('pn', div('ph', spn('ptl', title), spn('pm', meta)), div('tw', el('table', { class: 'rt' }, el('thead', null, el('tr', null, heads)), el('tbody', null, rows))));
 
 const curP = () => ({ userCapital: st.cap, airdropSharePct: st.share, activeTvlSharePct: st.act, oddsWeight: st.ow });
-const livePlan = (r) => MODEL.buildFarmPlan({ name: r.name, tvl_usd: r.tvl_usd, category: r.category, chains: r.chains }, r.conditional_mcap_usd, r.launch_odds, r.age_days, curP());
-const liveEcon = (r) => MODEL.computeFarmEconomics({ tvl_usd: r.tvl_usd, category: r.category, chains: r.chains }, r.conditional_mcap_usd, r.launch_odds, r.age_days, curP());
-const vBg = (v) => spn(`bg ${v === 'FARM' ? 'b-fm' : (v === 'SELECTIVE' ? 'b-sl' : 'b-ps')}`, v);
+const livePlan = (r) => MODEL.buildFarmPlan({ name: r.name, tvl_usd: r.tvl_usd, category: r.category, chains: r.chains, change_7d: r.change_7d }, r.conditional_mcap_usd, r.launch_odds, r.age_days, curP());
+const liveEcon = (r) => MODEL.computeFarmEconomics({ tvl_usd: r.tvl_usd, category: r.category, chains: r.chains, change_7d: r.change_7d }, r.conditional_mcap_usd, r.launch_odds, r.age_days, curP());
+const vBg = (v) => spn(`bg ${v === 'FARM' ? 'b-fm' : (v === 'SELECTIVE' ? 'b-sl' : (v === 'WAIT' ? 'b-wt' : 'b-ps'))}`, v);
 const tBg = (t) => t === 'watchlist' ? spn('bg b-wl', 'WL') : (t === 'off_wl_large' ? spn('bg b-of', 'OFF-WL') : spn('bg b-ea', 'EARLY'));
 const stP = (s) => spn(`sp ${s === 'kept' ? 'sp-k' : (s === 'rejected' ? 'sp-r' : (s === 'in odds' ? 'sp-a' : 'sp-b'))}`, s);
 
 function dl(name, mime, text) {
- const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: mime })); a.download = name; a.click();
+ Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }).click();
 }
 function exportCsv() {
- const hdr = 'rank,slug,name,tier,category,tvl_usd,change_7d,age_days,cond_mcap_usd,launch_odds,implied_value_usd,verdict,net_per_hour';
- const lines = DATA.rows.map((r) => [r.rank, r.slug, `"${r.name}"`, r.tier, `"${r.category}"`, r.tvl_usd, r.change_7d ?? '', r.age_days ?? '', r.conditional_mcap_usd, r.launch_odds, r.implied_value_usd, r.econ.verdict, r.econ.net_per_hour].join(','));
- dl('meridian-token-radar.csv', 'text/csv', [hdr, ...lines].join('\n'));
+ const ks = ['rank', 'slug', 'name', 'tier', 'category', 'tvl_usd', 'change_7d', 'age_days', 'conditional_mcap_usd', 'launch_odds', 'implied_value_usd'];
+ dl('meridian-radar.csv', 'text/csv', [`${ks.join(',')},verdict,net_per_hour`, ...DATA.rows.map((r) => [...ks.map((k) => (typeof r[k] === 'string' && r[k].includes(' ') ? `"${r[k]}"` : (r[k] ?? ''))), r.econ.verdict, r.econ.net_per_hour].join(','))].join('\n'));
 }
 
 function toggleCmp(slug, ev) {
@@ -81,12 +77,13 @@ function renderWhisker(r) {
 }
 
 function renderSizeSvg(sel, W, H) {
- const peers = DATA.valueModel.peerPoints || [], vm = DATA.valueModel, pL = 45, pR = 12, pT = 12, pB = 22, minY = Math.log10(4e5);
+ const peers = DATA.valueModel.peerPoints || [], vm = DATA.valueModel, pL = 45, pR = 22, pT = 12, pB = 22, minY = Math.log10(4e5);
  const sx = (v) => (pL + ((Math.log10(Math.max(1e7, Math.min(1e10, v))) - 7) / 3) * (W - pL - pR)).toFixed(1);
  const sy = (v) => (H - pB - ((Math.log10(Math.max(4e5, Math.min(1e10, v))) - minY) / (10 - minY)) * (H - pT - pB)).toFixed(1);
  const o = [`<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">`];
- [1e7, 1e8, 1e9, 1e10].forEach((v) => { const x = sx(v); o.push(`<line x1="${x}" y1="${pT}" x2="${x}" y2="${H - pB}" stroke="#e6dfd1"/><text x="${x}" y="${H - 5}" text-anchor="middle" font-size="8.6" fill="#717d8e" font-family="monospace">${fmtUsd(v)}</text>`); });
- [1e6, 1e7, 1e8, 1e9, 1e10].forEach((v) => { const y = sy(v); o.push(`<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#e6dfd1"/><text x="${pL - 5}" y="${+y + 3}" text-anchor="end" font-size="8.6" fill="#717d8e" font-family="monospace">${fmtUsd(v)}</text>`); });
+ const tk = (x1, y1, x2, y2, tx, ty, an, v) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e6dfd1"/><text x="${tx}" y="${ty}" text-anchor="${an}" font-size="8.6" fill="#717d8e" font-family="monospace">${fmtUsd(v)}</text>`;
+ [1e7, 1e8, 1e9, 1e10].forEach((v) => { const x = sx(v); o.push(tk(x, pT, x, H - pB, x, H - 5, 'middle', v)); });
+ [1e6, 1e7, 1e8, 1e9, 1e10].forEach((v) => { const y = sy(v); o.push(tk(pL, y, W - pR, y, pL - 5, +y + 3, 'end', v)); });
  const ca = sel ? (vm.catEffects[sel.category] || 0) : 0, fit = (x) => Math.exp(vm.intercept + vm.tvlSlope * (Math.log(x) - vm.muLt) + ca);
  o.push(`<line x1="${sx(1.2e7)}" y1="${sy(fit(1.2e7))}" x2="${sx(8e9)}" y2="${sy(fit(8e9))}" stroke="#b46218" stroke-width="2" stroke-dasharray="5,3"/>`);
  peers.forEach((p) => { const s = sel && p.category === sel.category; o.push(`<circle cx="${sx(p.tvl_usd)}" cy="${sy(p.mcap_usd)}" r="${s ? 3.5 : 2.1}" fill="${s ? '#0c6b50' : '#94a3b8'}" opacity="${s ? .88 : .42}"/>`); });
@@ -99,7 +96,8 @@ function renderEvidence(vCnt) {
  const kpi = (l, v, c, sub) => div('kc', div('kl', l), div(`kv${c ? ' ' + c : ''}`, v), div('ks', sub));
  const sb = (c, n) => el('div', { class: c, style: `width:${((n / tot) * 100).toFixed(1)}%` });
  const lg = (n, txt, c) => el('span', null, el('b', c ? { style: `color:var(--${c})`, text: String(n) } : { text: String(n) }), txt);
- const topEx = DATA.excluded.slice(0, 6).map((x) => `${x.name} (${fmtUsd(x.tvl_usd)})`).join(' · ');
+ const topEx = DATA.excluded.slice(0, 5).map((x) => `${x.name} (${fmtUsd(x.tvl_usd)})`).join(' · ');
+ const sibEx = DATA.excluded.filter((x) => x.extraLeak).map((x) => `${x.name}${x.sibSym ? ' [' + x.sibSym + ']' : ''}`).join(', ');
  const exR = a.excluded_by_reason;
 
  return div('',
@@ -108,7 +106,7 @@ function renderEvidence(vCnt) {
    kpi('Range Honesty', `${vm.band50}% / ${vm.band80}%`, '', 'Walk-fwd inside conformal 50% / 80% bands'),
    kpi('Token Odds Brier', `${om.cvBrier} / ${om.wfBrier}`, 'grn', `Base ${om.baseBrier} · AUC ${om.cvAuc} / WF ${om.wfAuc}`),
    kpi('Terms Survived', '2/6 · 5/6', '', 'Value · Odds (both placebos rejected)'),
-   kpi('Worth Farming', `${vCnt.FARM} of ${a.ranked_pre_token}`, 'grn', `Clear $25/hr at $${st.cap} · ${vCnt.SELECTIVE} SEL · ${vCnt.PASS} PASS`),
+   kpi('Worth Farming', `${vCnt.FARM} of ${a.ranked_pre_token}`, 'grn', `$25+/hr at $${st.cap} · ${vCnt.SELECTIVE} SEL · ${vCnt.WAIT} WAIT · ${vCnt.PASS} PASS`),
    kpi('Watchlist Covered', `${a.watchlist_count}/${a.watchlist_total}`, '', `+${a.off_wl_large_count} Off-WL ≥$50M + ${a.early_count} Early <$50M`)
   ),
   div('ag',
@@ -117,7 +115,7 @@ function renderEvidence(vCnt) {
     div('stk', sb('s-wl', a.watchlist_count), sb('s-of', a.off_wl_large_count), sb('s-ea', a.early_count), sb('s-qu', a.excluded_derivatives), sb('s-lv', a.live_tokens)),
     div('elg', lg(a.watchlist_count, ' Watchlist', 'grn'), lg(a.off_wl_large_count, ' Off-WL ≥$50M', 'pur'), lg(a.early_count, ' Early <$50M', 'blu'), lg(a.excluded_derivatives, ` Set aside (${exR.bridge || 0} bridges, ${exR.exchange || 0} CEX, ${exR.liquid_staking_or_btc || 0} LST/BTC, ${(exR.versioned_product || 0) + (exR.wrapped_or_staked || 0) + (exR.tokenized_sibling || 0)} ver/wrap/sib)`, 'acc'), lg(a.clean_comps, ' Clean comps'), lg(a.live_tokens - a.clean_comps, ' Other traded'))
    ),
-   div('aw', el('b', { text: `Never ranked (${a.excluded_derivatives} set aside): ` }), `${topEx} + ${a.excluded_derivatives - 6} more bridge, stake, wrap, versioned or CEX products. Traded/bridged assets never leak onto the board.`)
+   div('aw', el('b', { text: `Never ranked (${a.excluded_derivatives} set aside; ${a.house_rule_candidates}→${a.ranked_pre_token}): ` }), `${topEx}; plus ${a.extra_leaks_caught} subtle bridge/wrapper/live-sibling leaks (${sibEx}).`)
   ),
   div('sb', [
    `${s.rows}/${s.rows} refitted live in browser`, `checksum ${s.checksum} ${SEAL_OK ? '= board.json' : 'mismatch'}`,
@@ -174,12 +172,11 @@ function renderCmpTray(bySlug) {
 }
 
 function renderRadarTab() {
- const bySlug = {}, vCnt = { FARM: 0, SELECTIVE: 0, PASS: 0 }, a = DATA.audit;
+ const bySlug = {}, vCnt = { FARM: 0, SELECTIVE: 0, WAIT: 0, PASS: 0 }, a = DATA.audit;
  const list = DATA.rows.map((r) => { const o = { r, e: liveEcon(r) }; bySlug[r.slug] = o; vCnt[o.e.verdict]++; return o; });
  const q = st.q.trim().toLowerCase();
  const filt = list.filter(({ r, e }) => (st.tier === 'all' || r.tier === st.tier) && (st.verdict === 'all' || e.verdict === st.verdict) && (st.macro === 'all' || r.macro === st.macro) && (!q || `${r.name} ${r.slug} ${r.category} ${(r.chains || []).join(' ')}`.toLowerCase().includes(q))).sort((x, y) => {
-  const k = st.sort, va = k === 'net_per_hour' ? x.e.net_per_hour : (x.r[k] === null ? -1e15 : x.r[k]);
-  const vb = k === 'net_per_hour' ? y.e.net_per_hour : (y.r[k] === null ? -1e15 : y.r[k]);
+  const k = st.sort, va = k === 'net_per_hour' ? x.e.net_per_hour : (x.r[k] ?? -1e15), vb = k === 'net_per_hour' ? y.e.net_per_hour : (y.r[k] ?? -1e15);
   return va !== vb ? (va - vb) * st.dir : x.r.rank - y.r.rank;
  });
  const selObj = filt.find((x) => x.r.slug === st.sel) || filt[0], selRow = selObj ? selObj.r : null, split = st.view === 'split' && !!selRow;
@@ -190,7 +187,7 @@ function renderRadarTab() {
   div('tr',
    el('input', { class: 'sq', type: 'search', placeholder: 'Filter protocol, category, chain...', value: st.q, oninput: (ev) => { st.q = ev.target.value; render(); } }),
    div('sg', tOpts.map((t) => btn(`sgb${st.tier === t[0] ? ' on' : ''}`, t[1], () => { st.tier = t[0]; render(); }))),
-   div('sg', ['all', 'FARM', 'SELECTIVE', 'PASS'].map((v) => btn(`sgb${st.verdict === v ? ' on' : ''}`, v === 'all' ? 'All' : v, () => { st.verdict = v; render(); }))),
+   div('sg', ['all', 'FARM', 'SELECTIVE', 'WAIT', 'PASS'].map((v) => btn(`sgb${st.verdict === v ? ' on' : ''}`, v === 'all' ? 'All' : v, () => { st.verdict = v; render(); }))),
    el('select', { class: 'sel', onchange: (ev) => { st.macro = ev.target.value; render(); } }, ['all', 'Yield', 'Trading', 'Credit', 'RWA', 'Infra', 'Staking', 'Other'].map((m) => el('option', { value: m, text: m === 'all' ? 'All Sectors' : m, selected: st.macro === m ? '' : null }))),
    btn(`bt${st.sliders ? ' on' : ''}`, `$${st.cap} · ${st.share}% ${st.sliders ? '▴' : '▾'}`, () => { st.sliders = !st.sliders; render(); }),
    btn('ex', 'CSV', exportCsv), btn('ex', 'JSON', () => dl('board.json', 'application/json', JSON.stringify({ rows: BOARD }, null, 2))),

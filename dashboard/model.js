@@ -1,17 +1,16 @@
-// Meridian Token Launch Radar v5 — Live Browser-Refitted Valuation (94 Clean Comps),
-// Symmetric Peer Odds (487 DeFi Peers), Conformal Bands, Placebo Controls & 8/8 Checksum Seal.
+// Meridian Token Launch Radar v6 — Live Browser-Refitted Valuation (94 Clean Comps, WF x2.19),
+// Symmetric Peer Odds (494 DeFi Peers, Brier 0.169), Conformal Bands, Stop-Loss WAIT Gate & 8/8 Seal.
 // Shared by Node main.ts and the offline browser dashboard (zero hardcoded protocol names).
 (function (root) {
 'use strict';
 
-const DAY_MS = 86400000;
 const DEFAULT_PARAMS = {
- huberDelta: 0.5, catLam: 8.0, oddsLam: 5.0, bootstrapReps: 250,
+ huberDelta: 0.5, catLam: 5.0, oddsLam: 4.0, bootstrapReps: 250,
  userCapital: 2500, airdropSharePct: 6.5, activeTvlSharePct: 35.0, oppCostAprPct: 4.5, oddsWeight: 1.0
 };
 
 const WL_EXCL = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX']);
-const EXCL_CAT = new Set(['Bridge', 'Canonical Bridge', 'Cross Chain Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'Anchor BTC', 'Decentralized BTC', 'CEX', 'Stablecoin Wrapper']);
+const EXCL_CAT = new Set(['Bridge', 'Canonical Bridge', 'Cross Chain Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC', 'CEX', 'Stablecoin Wrapper']);
 const EXCH_RE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i;
 const WRAP_RE = /\b(wrapped|staked|staking)\b/i;
 const VER_RE = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
@@ -25,6 +24,7 @@ const MACRO = {};
 
 const clamp = (v, lo, hi) => (v < lo ? lo : (v > hi ? hi : v));
 const isNum = (v) => typeof v === 'number' && isFinite(v);
+const hasTok = (p) => p.gecko_id !== null || p.symbol !== null || p.mcap_usd !== null;
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const fmtGas = (n) => (n >= 1 ? '$' + Math.round(n) : '$' + n.toFixed(2));
@@ -35,7 +35,7 @@ function dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b
 
 function fnv1aHex(str) {
  let h = 2166136261;
- for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+ for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
  return (h >>> 0).toString(16).padStart(8, '0');
 }
 const hashUnit = (s) => ((parseInt(fnv1aHex(s), 16) / 4294967296) * 2 - 1) * 1.732;
@@ -46,15 +46,14 @@ function quantile(s, q) {
  return s[b + 1] !== undefined ? s[b] + (p - b) * (s[b + 1] - s[b]) : s[b];
 }
 const median = (a) => (a.length ? quantile(a.slice().sort((x, y) => x - y), 0.5) : 0);
-// Finite-sample Vovk/Lei conformal quantile on |residuals|
-function conformalRadius(res, level) {
+function conformalRadius(res, lv) {
  const a = res.map(Math.abs).sort((x, y) => x - y);
- return a[Math.min(a.length - 1, Math.ceil((a.length + 1) * level) - 1)] || 0;
+ return a[Math.min(a.length - 1, Math.ceil((a.length + 1) * lv) - 1)] || 0;
 }
 function noTokenDays(asOf, listed) {
  if (!listed || !asOf) return null;
  const a = Date.parse(asOf + 'T00:00:00Z'), b = Date.parse(listed + 'T00:00:00Z');
- return isFinite(a) && isFinite(b) ? Math.max(0, Math.floor((a - b) / DAY_MS)) : null;
+ return isFinite(a) && isFinite(b) ? Math.max(0, Math.floor((a - b) / 86400000)) : null;
 }
 function makeRng(seed) {
  let s = seed >>> 0;
@@ -64,69 +63,67 @@ function makeRng(seed) {
 function solveLinear(A, b) {
  const n = b.length, M = A.map((row, i) => { const r = new Float64Array(n + 1); r.set(row); r[n] = b[i]; return r; });
  for (let i = 0; i < n; i++) {
-  let piv = i;
-  for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[piv][i])) piv = k;
-  if (piv !== i) { const t = M[i]; M[i] = M[piv]; M[piv] = t; }
+  let p = i; for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k;
+  if (p !== i) { const t = M[i]; M[i] = M[p]; M[p] = t; }
   const d = Math.abs(M[i][i]) < 1e-12 ? 1e-12 : M[i][i];
   for (let k = i + 1; k < n; k++) { const f = M[k][i] / d; for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j]; }
  }
  const x = new Float64Array(n);
- for (let i = n - 1; i >= 0; i--) {
-  let s = M[i][n];
-  for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j];
-  x[i] = s / (Math.abs(M[i][i]) < 1e-12 ? 1e-12 : M[i][i]);
- }
+ for (let i = n - 1; i >= 0; i--) { let s = M[i][n]; for (let j = i + 1; j < n; j++) s -= M[i][j] * x[j]; x[i] = s / (Math.abs(M[i][i]) < 1e-12 ? 1e-12 : M[i][i]); }
  return x;
 }
 
-// 1. Exact 758/758 Universe Partition (Pre-Token Candidates vs Quarantined vs Live Tokens)
+// 1. Exact 758/758 Partition (198 House-Rule -> -7 Bridge/Wrapper/Sibling Leaks = 191 Clean)
 function classifyUniverse(snapshot) {
- const wlSet = new Set(snapshot.watchlist || []), floor = snapshot.floor_usd || 50000000;
- const liveSlugs = [], liveBrands = new Set(), cleanComps = [], regimeExcl = [], unpriced = [], noRec = [];
+ const wl = new Set(snapshot.watchlist || []), floor = snapshot.floor_usd || 5e7;
+ const liveSlugs = [], brandSym = {}, cleanComps = [], regEx = [], unpriced = [], noRec = [];
  for (const p of snapshot.protocols) {
-  if (p.gecko_id !== null || p.symbol !== null || p.mcap_usd !== null) {
+  if (hasTok(p)) {
    liveSlugs.push(p.slug);
-   const b = p.slug.split('-')[0]; if (b.length >= 4) liveBrands.add(b);
-   if (isNum(p.mcap_usd) && p.mcap_usd > 0 && isNum(p.tvl_usd) && p.tvl_usd > 0) (WL_EXCL.has(p.category) ? regimeExcl : cleanComps).push(p);
+   const b = p.slug.split('-')[0];
+   if (b.length >= 4 && (!brandSym[b] || p.symbol)) brandSym[b] = p.symbol || p.gecko_id || 'LIVE';
+   if (isNum(p.mcap_usd) && p.mcap_usd > 0 && isNum(p.tvl_usd) && p.tvl_usd > 0) (WL_EXCL.has(p.category) ? regEx : cleanComps).push(p);
    else unpriced.push(p);
   } else noRec.push(p);
  }
  const candidates = [], excluded = [], byReason = {};
- let wlCnt = 0, offWlCnt = 0, earlyCnt = 0, leaks = 0;
+ let wlC = 0, offC = 0, eaC = 0, leaks = 0, house = 0;
  for (const u of noRec) {
-  const inWl = wlSet.has(u.slug), ub = u.slug.split('-')[0];
-  let reason = null;
+  const inWl = wl.has(u.slug), ub = u.slug.split('-')[0], nm = u.name || '';
+  const passH = inWl || (!WL_EXCL.has(u.category) && !EXCH_RE.test(nm) && !WRAP_RE.test(nm) && !VER_RE.test(nm));
+  if (passH) house++;
+  let reason = null, sibSym = null;
   if (!inWl) {
-   if (EXCL_CAT.has(u.category)) reason = /Bridge/.test(u.category) ? 'bridge' : (/CEX/.test(u.category) ? 'exchange' : 'liquid_staking_or_btc');
-   else if (EXCH_RE.test(u.name || '')) reason = 'exchange';
-   else if (WRAP_RE.test(u.name || '')) reason = 'wrapped_or_staked';
-   else if (VER_RE.test(u.name || '')) reason = 'versioned_product';
-   else if (ub.length >= 4 && liveBrands.has(ub)) reason = 'tokenized_sibling';
+   if (EXCL_CAT.has(u.category)) reason = /Bridge/.test(u.category) ? 'bridge' : (/CEX/.test(u.category) ? 'exchange' : (/Wrapper/.test(u.category) ? 'wrapped_or_staked' : 'liquid_staking_or_btc'));
+   else if (EXCH_RE.test(nm)) reason = 'exchange';
+   else if (WRAP_RE.test(nm)) reason = 'wrapped_or_staked';
+   else if (VER_RE.test(nm)) reason = 'versioned_product';
+   else if (ub.length >= 4 && brandSym[ub]) { reason = 'tokenized_sibling'; sibSym = brandSym[ub]; }
    else for (const ls of liveSlugs) if (ls.length >= 3 && u.slug.startsWith(ls + '-')) { reason = 'live_parent_slug'; break; }
   }
-  if (reason) { excluded.push({ slug: u.slug, name: u.name, category: u.category, tvl_usd: u.tvl_usd, reason }); byReason[reason] = (byReason[reason] || 0) + 1; }
+  if (reason) { excluded.push({ slug: u.slug, name: u.name, category: u.category, tvl_usd: u.tvl_usd, reason, sibSym, extraLeak: passH }); byReason[reason] = (byReason[reason] || 0) + 1; }
   else {
    const tier = inWl ? 'watchlist' : (u.tvl_usd >= floor ? 'off_wl_large' : 'early');
-   if (tier === 'watchlist') wlCnt++; else if (tier === 'off_wl_large') offWlCnt++; else earlyCnt++;
-   if (u.gecko_id !== null || u.symbol !== null || u.mcap_usd !== null) leaks++;
+   if (tier === 'watchlist') wlC++; else if (tier === 'off_wl_large') offC++; else eaC++;
+   if (hasTok(u)) leaks++;
    candidates.push({ proto: u, inWatchlist: inWl, tier });
   }
  }
- const priced = cleanComps.length + regimeExcl.length, live = priced + unpriced.length;
+ const priced = cleanComps.length + regEx.length, live = priced + unpriced.length;
  return {
   cleanComps, candidates, excluded,
   audit: {
    total_snapshot: snapshot.protocols.length, total_accounted: candidates.length + excluded.length + live,
-   ranked_pre_token: candidates.length, watchlist_count: wlCnt, watchlist_total: wlSet.size,
-   off_wl_large_count: offWlCnt, early_count: earlyCnt, excluded_derivatives: excluded.length,
+   house_rule_candidates: house, extra_leaks_caught: house - candidates.length,
+   ranked_pre_token: candidates.length, watchlist_count: wlC, watchlist_total: wl.size,
+   off_wl_large_count: offC, early_count: eaC, excluded_derivatives: excluded.length,
    excluded_by_reason: byReason, clean_comps: cleanComps.length, priced_peers: priced,
    unpriced_tokens: unpriced.length, live_tokens: live, leaks_in_board: leaks
   }
  };
 }
 
-// 2. Huber IRLS Size-Curve Value Model on 94 Clean Non-Bridge/Non-CEX Priced Comps
-// Double held-out (LOO + Walk-Forward), exact conformal range honesty & placebo negative control.
+// 2. Huber IRLS Size-Curve Value Model on 94 Clean Comps (LOO + Walk-Forward + Conformal + Placebo)
 function fitHuber(X, y, pen, delta, iters) {
  const n = X.length, p = X[0].length, w = new Float64Array(n).fill(1), rhs = new Float64Array(p), A = Array.from({ length: p }, () => new Float64Array(p));
  let beta = new Float64Array(p);
@@ -175,29 +172,23 @@ function fitValueModel(comps, asOf, cfg) {
 
  const selFn = mkHuber({ cat: 1 }), [rFlat, rSize, rSel, rChg, rAge, rCh, rPl] = [flatPred, mkHuber({}), selFn, mkHuber({ cat: 1, chg: 1 }), mkHuber({ cat: 1, age: 1 }), mkHuber({ cat: 1, ch: 1 }), mkHuber({ cat: 1, pl: 1 })].map(evalS);
  const placeboRejected = rPl.rmse > rSel.rmse || rPl.wf_miss > rSel.wf_miss;
-
- // Conformal range honesty on walk-forward split (exact finite-sample |LOO residual| radius)
- const trLoo = wfTr.map((te, i) => selFn(wfTr.filter((_, j) => j !== i), [te])[0]);
- const trRes = wfTr.map((p, i) => Math.log(p.mcap_usd) - trLoo[i]);
- const c50t = conformalRadius(trRes, 0.50), c80t = conformalRadius(trRes, 0.80);
+ const trRes = wfTr.map((p, i) => Math.log(p.mcap_usd) - selFn(wfTr.filter((_, j) => j !== i), [p])[0]);
+ const c50t = conformalRadius(trRes, 0.5), c80t = conformalRadius(trRes, 0.8);
  const band50 = Math.round((100 * rSel.we.filter((e) => Math.abs(e) <= c50t).length) / rSel.we.length);
  const band80 = Math.round((100 * rSel.we.filter((e) => Math.abs(e) <= c80t).length) / rSel.we.length);
 
- // Production fit on all 94 clean comps
- const muFull = sorted.reduce((s, p) => s + Math.log(p.tvl_usd), 0) / sorted.length;
- const ccFull = {}; sorted.forEach((p) => { ccFull[p.category] = (ccFull[p.category] || 0) + 1; });
- const catsFull = Object.keys(ccFull).filter((c) => ccFull[c] >= 3).sort();
- const penFull = [0, 0.25, ...catsFull.map(() => cfg.catLam)];
- const featFull = (p) => [1, Math.log(Math.max(1, p.tvl_usd)) - muFull, ...catsFull.map((c) => (p.category === c ? 1 : 0))];
- const XFull = sorted.map(featFull), betaFull = fitHuber(XFull, yAll, penFull, cfg.huberDelta, 30);
- const fullRes = yAll.map((y, i) => y - rSel.loo[i]);
- const c50 = r3(conformalRadius(fullRes, 0.50)), c80 = r3(conformalRadius(fullRes, 0.80)), catEffects = {};
- catsFull.forEach((c, i) => { catEffects[c] = r3(betaFull[2 + i]); });
+ const muF = sorted.reduce((s, p) => s + Math.log(p.tvl_usd), 0) / sorted.length, ccF = {};
+ sorted.forEach((p) => { ccF[p.category] = (ccF[p.category] || 0) + 1; });
+ const catsF = Object.keys(ccF).filter((c) => ccF[c] >= 3).sort(), penF = [0, 0.25, ...catsF.map(() => cfg.catLam)];
+ const fF = (p) => [1, Math.log(Math.max(1, p.tvl_usd)) - muF, ...catsF.map((c) => (p.category === c ? 1 : 0))];
+ const XFull = sorted.map(fF), bF = fitHuber(XFull, yAll, penF, cfg.huberDelta, 30), fRes = yAll.map((y, i) => y - rSel.loo[i]);
+ const c50 = r3(conformalRadius(fRes, 0.5)), c80 = r3(conformalRadius(fRes, 0.8)), catEffects = {};
+ catsF.forEach((c, i) => { catEffects[c] = r3(bF[2 + i]); });
 
  const ab = (name, r, status) => ({ name, loo_miss: r.loo_miss, wf_miss: r.wf_miss, rmse: r.rmse, status });
  return {
-  n: sorted.length, muLt: muFull, cats: catsFull, penalties: penFull, beta: Array.from(betaFull), intercept: r3(betaFull[0]), tvlSlope: r3(betaFull[1]),
-  catEffects, featFn: featFull, q10: -c80, q25: -c50, q75: c50, q90: c80, wfCutoff: wfCut, wfTestN: wfTe.length,
+  n: sorted.length, muLt: muF, cats: catsF, penalties: penF, beta: Array.from(bF), intercept: r3(bF[0]), tvlSlope: r3(bF[1]),
+  catEffects, featFn: fF, q10: -c80, q25: -c50, q75: c50, q90: c80, wfCutoff: wfCut, wfTestN: wfTe.length,
   band50, band80, placeboRejected, looMiss: rSel.loo_miss, wfMiss: rSel.wf_miss, flatLoo: rFlat.loo_miss, flatWf: rFlat.wf_miss,
   ablation: [ab('Flat median MCap/TVL', rFlat, 'baseline'), ab('Size curve (log TVL)', rSize, 'kept'), ab('+ Category (shrunk)', rSel, 'kept'), ab('+ 7-day TVL growth', rChg, 'in odds'), ab('+ No-token age', rAge, 'in odds'), ab('+ Chain count', rCh, 'in odds'), ab('Placebo: slug hash', rPl, placeboRejected ? 'rejected' : 'warn')],
   peerPoints: sorted.map((p, i) => ({ slug: p.slug, name: p.name, symbol: p.symbol, category: p.category, tvl_usd: Math.round(p.tvl_usd), mcap_usd: Math.round(p.mcap_usd), pred_usd: Math.round(Math.exp(rSel.loo[i])) })),
@@ -215,7 +206,7 @@ function predictCondMcap(proto, vm) {
  };
 }
 
-// 3. Symmetric DeFi Token-Launch Odds Model (n=487) with Sequential Ablation & Placebo Control
+// 3. Symmetric DeFi Token-Launch Odds Model (n=494) with Sequential Ablation & Placebo Control
 function fitLogReg(X, y, lam, iters) {
  const n = X.length, p = X[0].length, b = new Float64Array(p), g = new Float64Array(p), H = Array.from({ length: p }, () => new Float64Array(p));
  for (let it = 0; it < iters; it++) {
@@ -239,18 +230,18 @@ function aucScore(y, p) {
 const brierScore = (y, p) => r3(y.reduce((s, v, i) => s + (p[i] - v) * (p[i] - v), 0) / y.length);
 
 function fitOddsModel(snapshot, u, asOf, cfg) {
- const cSet = new Set(u.candidates.map((c) => c.proto.slug)), hasTok = (p) => (p.gecko_id !== null || p.symbol !== null || p.mcap_usd !== null) ? 1 : 0;
+ const cSet = new Set(u.candidates.map((c) => c.proto.slug)), yOf = (p) => (hasTok(p) ? 1 : 0);
  const elig = snapshot.protocols.filter((p) => cSet.has(p.slug) || (hasTok(p) && !EXCL_CAT.has(p.category) && !EXCH_RE.test(p.name || '') && !WRAP_RE.test(p.name || ''))).sort((a, b) => a.slug.localeCompare(b.slug));
- const yAll = elig.map(hasTok), dated = elig.filter((p) => !!p.listed_at).sort((a, b) => a.listed_at.localeCompare(b.listed_at));
+ const yAll = elig.map(yOf), dated = elig.filter((p) => !!p.listed_at).sort((a, b) => a.listed_at.localeCompare(b.listed_at));
  const wfCut = dated[Math.floor(dated.length * 0.65)].listed_at;
- const wtr = elig.filter((p) => !p.listed_at || p.listed_at < wfCut), wte = elig.filter((p) => !!p.listed_at && p.listed_at >= wfCut), yw = wte.map(hasTok);
+ const wtr = elig.filter((p) => !p.listed_at || p.listed_at < wfCut), wte = elig.filter((p) => !!p.listed_at && p.listed_at >= wfCut), yw = wte.map(yOf);
 
  const mkX = (tr, te, sp) => {
   const mu = tr.reduce((s, p) => s + Math.log(Math.max(1, p.tvl_usd)), 0) / tr.length;
-  const sd = Math.sqrt(tr.reduce((s, p) => s + Math.pow(Math.log(Math.max(1, p.tvl_usd)) - mu, 2), 0) / tr.length) + 1e-6;
+  const sd = Math.sqrt(tr.reduce((s, p) => s + (Math.log(Math.max(1, p.tvl_usd)) - mu) ** 2, 0) / tr.length) + 1e-6;
   const ages = tr.map((p) => noTokenDays(asOf, p.listed_at)).filter((v) => v !== null), medA = ages.length ? median(ages) : 500;
   const cc = {}, chC = {}; tr.forEach((p) => { cc[p.category] = (cc[p.category] || 0) + 1; (p.chains || []).forEach((c) => { chC[c] = (chC[c] || 0) + 1; }); });
-  const cats = Object.keys(cc).filter((c) => cc[c] >= 4).sort(), topC = Object.keys(chC).filter((c) => chC[c] >= 15).sort();
+  const cats = Object.keys(cc).filter((c) => cc[c] >= 3).sort(), topC = Object.keys(chC).filter((c) => chC[c] >= 8).sort();
   const f = (p) => {
    const r = [1], ad = noTokenDays(asOf, p.listed_at), aU = ad !== null ? ad : medA, ly = Math.log(1 + aU / 365), chs = p.chains || [];
    if (sp.age) r.push(ly, ly * ly, ad === null ? 1 : 0, aU < 120 ? 1 : 0, (aU >= 120 && aU <= 900) ? 1 : 0, aU > 1460 ? 1 : 0);
@@ -269,10 +260,10 @@ function fitOddsModel(snapshot, u, asOf, cfg) {
   for (let k = 0; k < 5; k++) {
    const tr = [], te = [], idx = [];
    elig.forEach((p, q) => { if (q % 5 === k) { te.push(p); idx.push(q); } else tr.push(p); });
-   const d = mkX(tr, te, sp), b = fitLogReg(d.Xtr, tr.map(hasTok), cfg.oddsLam, 24);
+   const d = mkX(tr, te, sp), b = fitLogReg(d.Xtr, tr.map(yOf), cfg.oddsLam, 24);
    idx.forEach((ix, m) => { oof[ix] = sig(dot(d.Xte[m], b)); });
   }
-  const dw = mkX(wtr, wte, sp), bw = fitLogReg(dw.Xtr, wtr.map(hasTok), cfg.oddsLam, 24), pw = dw.Xte.map((row) => sig(dot(row, bw)));
+  const dw = mkX(wtr, wte, sp), bw = fitLogReg(dw.Xtr, wtr.map(yOf), cfg.oddsLam, 24), pw = dw.Xte.map((row) => sig(dot(row, bw)));
   return { cvBrier: brierScore(yAll, oof), cvAuc: aucScore(yAll, oof), wfBrier: brierScore(yw, pw), wfAuc: aucScore(yw, pw), oof };
  };
 
@@ -281,8 +272,8 @@ function fitOddsModel(snapshot, u, asOf, cfg) {
   ['+ 7-day TVL growth', { age: 1, tvl: 1, chg: 1 }, 'kept'], ['+ Category (shrunk)', { age: 1, tvl: 1, chg: 1, cat: 1 }, 'kept'],
   ['+ Chains & breadth', { age: 1, tvl: 1, chg: 1, cat: 1, ch: 1 }, 'kept'], ['Placebo: slug hash', { age: 1, tvl: 1, chg: 1, cat: 1, ch: 1, pl: 1 }, 'rejected']
  ];
- const ablation = seq.map(([name, sp, status]) => Object.assign({ name, status }, evalO(sp)));
- const sel = ablation[5], plac = ablation[6], placeboRejected = plac.wfBrier > sel.wfBrier || plac.cvAuc < sel.cvAuc;
+ const ablation = seq.map(([name, sp, status]) => ({ name, status, ...evalO(sp) }));
+ const sel = ablation[5], pl = ablation[6], placeboRejected = pl.cvBrier > sel.cvBrier && pl.wfBrier > sel.wfBrier;
  ablation[6].status = placeboRejected ? 'rejected' : 'warn';
 
  const buckets = [[0, 0.35], [0.35, 0.55], [0.55, 0.75], [0.75, 1.01]].map((bk) => {
@@ -334,25 +325,19 @@ function evalCap(cap, proto, pool, wallets, gas, feeR, oppApr, hold, actPct) {
 }
 
 function computeFarmEconomics(proto, condMcap, odds, days, params) {
- const cfg = Object.assign({}, DEFAULT_PARAMS, params || {}), cp = pickChain(proto.chains), cap = cfg.userCapital;
+ const cfg = { ...DEFAULT_PARAMS, ...params }, cp = pickChain(proto.chains), cap = cfg.userCapital;
  const hold = (days === null || days > 540) ? 45 : (days < 180 ? 75 : 60), wks = Math.max(6, Math.round(hold / 7)), cat = (proto.category || '').toLowerCase();
  const oppApr = /yield|curator|allocator|rwa|basis|lend|cdp|staking/.test(cat) ? Math.max(1.0, cfg.oppCostAprPct - 3.0) : Math.max(1.5, cfg.oppCostAprPct - 0.5);
  const [feeR, cMin, cWk] = /prediction/.test(cat) ? [0.005, 15, 1] : (/derivative|perpetual/.test(cat) ? [0.004, 14, 1] : (/dex|liquidity/.test(cat) ? [0.0025, 10, 1] : (/lend|cdp/.test(cat) ? [0.0015, 9, 2] : [0.001, 8, 2])));
-
- const effO = cfg.oddsWeight === 0 ? 1.0 : Math.pow(odds, cfg.oddsWeight), pool = condMcap * effO * (cfg.airdropSharePct / 100);
- const wallets = clamp(Math.round(950 * Math.pow(Math.max(1, proto.tvl_usd / 1e6), 0.60)), 1200, 220000);
+ const effO = cfg.oddsWeight === 0 ? 1.0 : odds ** cfg.oddsWeight, pool = condMcap * effO * (cfg.airdropSharePct / 100);
+ const wallets = clamp(Math.round(950 * (Math.max(1, proto.tvl_usd / 1e6) ** 0.6)), 1200, 220000);
  const touches = Math.max(4, Math.ceil(wks / cWk)), gas = cp.setupGas * 2 + cp.txGas * touches;
  const res = evalCap(cap, proto, pool, wallets, gas, feeR, oppApr, hold, cfg.activeTvlSharePct);
- const hrs = Math.max(1.2, (35 + cMin * touches) / 60), nph = res.net / hrs;
+ const hrs = Math.max(1.2, (35 + cMin * touches) / 60), nph = res.net / hrs, stopHit = isNum(proto.change_7d) && proto.change_7d <= -25;
  let be = null;
  for (const pr of [100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000]) if (evalCap(pr, proto, pool, wallets, gas, feeR, oppApr, hold, cfg.activeTvlSharePct).net > 0) { be = pr; break; }
- return {
-  chain: cp.opt, chain_tier: cp.tier, secondary_chain: cp.alt, capital_usd: cap, hold_days: hold, weeks: wks,
-  break_even_usd: be, pro_rata_usd: r2(res.pro), streak_usd: r2(res.str), gross_usd: r2(res.gross),
-  gas_usd: r2(gas), fee_usd: r2(res.fee), opp_cost_usd: r2(res.opp), total_cost_usd: r2(res.cost),
-  net_usd: r2(res.net), total_hours: r2(hrs), net_per_hour: r2(nph),
-  verdict: nph >= 25 ? 'FARM' : (nph >= 8 ? 'SELECTIVE' : 'PASS'), cp
- };
+ const rawV = nph >= 25 ? 'FARM' : (nph >= 8 ? 'SELECTIVE' : 'PASS');
+ return { chain: cp.opt, chain_tier: cp.tier, secondary_chain: cp.alt, capital_usd: cap, hold_days: hold, weeks: wks, break_even_usd: be, pro_rata_usd: r2(res.pro), streak_usd: r2(res.str), gross_usd: r2(res.gross), gas_usd: r2(gas), fee_usd: r2(res.fee), opp_cost_usd: r2(res.opp), total_cost_usd: r2(res.cost), net_usd: r2(res.net), total_hours: r2(hrs), net_per_hour: r2(nph), stop_loss_hit: stopHit, verdict: (stopHit && rawV !== 'PASS') ? 'WAIT' : rawV, cp };
 }
 
 function buildFarmPlan(proto, condMcap, odds, days, params) {
@@ -373,7 +358,7 @@ function buildFarmPlan(proto, condMcap, odds, days, params) {
   { title: 'Deploy Core Position', action: core, cost: `$${cap} TVL + $${e.fee_usd.toFixed(2)} fee`, time: '15m deploy' },
   { title: 'Snapshot Activity Cadence', action: cad, cost: `${fmtGas(e.gas_usd)} tx gas`, time: `${e.total_hours.toFixed(1)}h (${e.weeks}w)` },
   { title: 'Duration & Multi-Chain Split', action: cp.alt ? `Hold ${e.hold_days}d and split 20% ($${Math.round(cap * 0.2)}) onto ${cp.alt} for multi-chain multipliers.` : `Hold ${e.hold_days}d across snapshots; avoid withdrawal spikes that trigger Sybil cuts.`, cost: `$${e.opp_cost_usd.toFixed(2)} opp`, time: `${e.hold_days}d hold` },
-  { title: 'Snapshot & Stop-Loss Check', action: `Verify points/balance on-chain before epoch close; exit early if 7d TVL drops >30% or TGE excludes points.`, cost: '$0 monitor', time: '5m/wk' },
+  { title: 'Snapshot & Stop-Loss Check', action: e.stop_loss_hit ? `HOLD: 7d TVL fell ${Math.abs(r2(proto.change_7d))}% (breaching -25% stop-loss); wait for 14d stabilization.` : `Verify points on-chain before epoch close; exit early if 7d TVL drops >25% or TGE excludes points.`, cost: '$0 monitor', time: '5m/wk' },
   { title: 'Net-per-Hour Exit Gate', action: `${e.verdict}: gross $${e.gross_usd.toFixed(2)} ($${e.pro_rata_usd.toFixed(2)} pro-rata + $${e.streak_usd.toFixed(2)} tier) - $${e.total_cost_usd.toFixed(2)} cost (gas ${fmtGas(e.gas_usd)}, fee $${e.fee_usd.toFixed(2)}, opp $${e.opp_cost_usd.toFixed(2)}) = $${e.net_usd.toFixed(2)} net / ${e.total_hours.toFixed(1)}h ($${e.net_per_hour.toFixed(2)}/hr).`, cost: `$${e.total_cost_usd.toFixed(2)} all-in`, time: `${e.verdict} ($${e.net_per_hour.toFixed(1)}/hr)` }
  ];
  delete e.cp;
@@ -382,7 +367,7 @@ function buildFarmPlan(proto, condMcap, odds, days, params) {
 
 // 6. Full Deterministic Offline Pipeline + 8-Check Integrity Seal
 function buildRadarModel(snapshot, params) {
- const cfg = Object.assign({}, DEFAULT_PARAMS, params || {}), u = classifyUniverse(snapshot);
+ const cfg = { ...DEFAULT_PARAMS, ...params }, u = classifyUniverse(snapshot);
  const vm = fitValueModel(u.cleanComps, snapshot.as_of, cfg), om = fitOddsModel(snapshot, u, snapshot.as_of, cfg);
  const rows = u.candidates.map((it) => {
   const p = it.proto, days = noTokenDays(snapshot.as_of, p.listed_at), val = predictCondMcap(p, vm), odds = predictOdds(p, om);
@@ -392,16 +377,16 @@ function buildRadarModel(snapshot, params) {
  rows.sort((a, b) => (b.implied_value_usd - a.implied_value_usd) || (b.tvl_usd - a.tvl_usd) || a.slug.localeCompare(b.slug));
  const candF = rows.map((r, i) => { r.rank = i + 1; const fv = r._fv; delete r._fv; return fv; });
  runBootstrapRanks(rows, candF, vm, cfg);
- const vCounts = { FARM: 0, SELECTIVE: 0, PASS: 0 }; let totTvl = 0, totVal = 0, monotonic = true, stepsOk = true;
+ const vCounts = { FARM: 0, SELECTIVE: 0, WAIT: 0, PASS: 0 }; let totTvl = 0, totVal = 0, monotonic = true, stepsOk = true;
  rows.forEach((r, i) => { vCounts[r.econ.verdict]++; totTvl += r.tvl_usd; totVal += r.implied_value_usd; if (i > 0 && r.implied_value_usd > rows[i - 1].implied_value_usd) monotonic = false; if (r.farm_steps.length < 3 || r.farm_steps.length > 12) stepsOk = false; });
  const board = rows.map((r) => ({ rank: r.rank, slug: r.slug, name: r.name, implied_value_usd: r.implied_value_usd, farm_steps: r.farm_steps }));
  const seal = { checksum: fnv1aHex(JSON.stringify({ rows: board })), rows: board.length, total_implied_usd: Math.round(totVal), monotonic, stepsOk, placebosRejected: vm.placeboRejected && om.placeboRejected };
  return {
   board,
   radar: {
-   meta: { as_of: snapshot.as_of, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'Meridian v5.0' },
+   meta: { as_of: snapshot.as_of, source: snapshot.source, floor_usd: snapshot.floor_usd, model_version: 'Meridian v6.0' },
    params: cfg, audit: u.audit, verdicts: vCounts, seal, totals: { ranked_tvl_usd: Math.round(totTvl), ranked_implied_usd: Math.round(totVal) },
-   valueModel: pick(Object.assign({}, vm, { muLt: r3(vm.muLt) }), ['n', 'muLt', 'intercept', 'tvlSlope', 'catEffects', 'wfCutoff', 'wfTestN', 'band50', 'band80', 'looMiss', 'wfMiss', 'flatLoo', 'flatWf', 'placeboRejected', 'ablation', 'peerPoints']),
+   valueModel: pick({ ...vm, muLt: r3(vm.muLt) }, ['n', 'muLt', 'intercept', 'tvlSlope', 'catEffects', 'wfCutoff', 'wfTestN', 'band50', 'band80', 'looMiss', 'wfMiss', 'flatLoo', 'flatWf', 'placeboRejected', 'ablation', 'peerPoints']),
    oddsModel: pick(om, ['n', 'baseRate', 'baseBrier', 'cvAuc', 'cvBrier', 'wfAuc', 'wfBrier', 'wfCutoff', 'placeboRejected', 'buckets', 'ablation']),
    rows, excluded: u.excluded.sort((a, b) => b.tvl_usd - a.tvl_usd)
   }
