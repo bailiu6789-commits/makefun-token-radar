@@ -71,7 +71,6 @@ function solve(A, b) {
  return x;
 }
 
-// 1. Exact 758/758 Partition (198 House-Rule -> -11 Leaks = 187 Clean)
 function classifyUniverse(snapshot) {
  const wl = new Set(snapshot.watchlist || []), floor = snapshot.floor_usd || 5e7;
  const liveSlugs = [], brandSym = {}, cleanComps = [], regEx = [], unpriced = [], noRec = [];
@@ -121,7 +120,6 @@ function classifyUniverse(snapshot) {
  };
 }
 
-// 2. 4-Factor Huber Value Model on 94 Clean Comps (LOO + WF + Conformal + Placebo)
 function fitHuber(X, y, pen, delta, iters) {
  const n = X.length, p = X[0].length, w = new Float64Array(n).fill(1), rhs = new Float64Array(p), A = Array.from({ length: p }, () => new Float64Array(p));
  let beta = new Float64Array(p);
@@ -204,7 +202,6 @@ function predictCondMcap(proto, vm) {
  };
 }
 
-// 3. Leak-Free Symmetric Peer Odds (n=487) with Ablation & Placebo
 function fitLogReg(X, y, lam, iters) {
  const n = X.length, p = X[0].length, b = new Float64Array(p), g = new Float64Array(p), H = Array.from({ length: p }, () => new Float64Array(p));
  for (let it = 0; it < iters; it++) {
@@ -290,7 +287,6 @@ function fitOddsModel(snapshot, u, asOf, cfg) {
 
 const predictOdds = (p, om) => clamp(sig(dot(om.featFn(p), om.beta)), 0.08, 0.95);
 
-// 4. Deterministic 250x Bootstrap for Rank Ranges (P10..P90)
 function runBootstrapRanks(rows, candF, vm, cfg) {
  const B = cfg.bootstrapReps || 250, nP = vm.XFull.length, nR = rows.length, rng = makeRng(20261114);
  const logO = Float64Array.from(rows, (r) => Math.log(Math.max(0.05, r.launch_odds)));
@@ -306,7 +302,6 @@ function runBootstrapRanks(rows, candF, vm, cfg) {
  rows.forEach((row, k) => { const a = Array.from(bR[k]).sort((x, y) => x - y); row.rank_p10 = Math.round(quantile(a, 0.1)); row.rank_p90 = Math.round(quantile(a, 0.9)); });
 }
 
-// 5. Chain-Aware L1 Passive-Hold vs L2 Streak Costed Farm Plan Engine
 function pickChain(chains) {
  const list = chains && chains.length ? chains : ['Mainnet'], pri = list[0];
  let alt = list.length > 1 ? list[1] : null, opt = pri;
@@ -364,7 +359,6 @@ function buildFarmPlan(proto, condMcap, odds, days, params) {
  return { economics: e, steps, flatSteps: steps.map((s, i) => `${i + 1}. ${s.title} [${s.cost}, ${s.time}]: ${s.action}`) };
 }
 
-// 6. Offline Pipeline + 8-Check Integrity Seal
 function buildRadarModel(snapshot, params) {
  const cfg = { ...DEFAULT_PARAMS, ...params }, u = classifyUniverse(snapshot);
  const vm = fitValueModel(u.cleanComps, snapshot.as_of, cfg), om = fitOddsModel(snapshot, u, snapshot.as_of, cfg);
