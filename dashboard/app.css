@@ -1,4 +1,4 @@
-/* Meridian Token Launch Radar v6 — Live-Refitted Evidence-First Financial Desk */
+/* Meridian Token Launch Radar v8 — Live-Refitted Evidence-First Financial Desk */
 :root{--bg:#f4f1ea;--surf:#fffdf9;--alt:#efeae0;--ink:#131a23;--mut:#4f5b6b;--soft:#717d8e;--bd:#dbd3c3;--bds:#c4baa5;--mast:#111923;--acc:#b46218;--acc-bg:#fdf1e3;--grn:#0c6b50;--grn-bg:#e3f3ec;--red:#b63126;--red-bg:#fbeae8;--blu:#214a78;--blu-bg:#e7eff9;--pur:#6b3fa0;--pur-bg:#f2ecfa;--serif:Georgia,serif;--sans:system-ui,sans-serif;--mono:Consolas,monospace;--r:8px;--sh:0 1px 3px rgba(17,25,35,.06),0 4px 12px rgba(17,25,35,.04)}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:12px/1.36 var(--sans)}

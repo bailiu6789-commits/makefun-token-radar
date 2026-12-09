@@ -1,21 +1,24 @@
-// Meridian Token Launch Radar v7 — Live Browser-Refitted Evidence-First Controller
+// Meridian Token Launch Radar v8 — Live Browser-Refitted Evidence-First Controller
 (function () {
 'use strict';
 
-const SNAP = window.SNAPSHOT, SEAL = window.BOARD_SEAL, MODEL = window.TOKEN_RADAR_MODEL, rootEl = document.getElementById('app');
+const SNAP = window.SNAPSHOT, SEAL_REF = window.BOARD_SEAL, MODEL = window.TOKEN_RADAR_MODEL, rootEl = document.getElementById('app');
 if (!SNAP || !MODEL || !rootEl) return;
 
+// Live browser refit directly from frozen snapshot — verifies checksum === board.json
 const BUILT = MODEL.buildRadarModel(SNAP), DATA = BUILT.radar, BOARD = BUILT.board;
-const SEAL_OK = !SEAL || (DATA.seal.checksum === SEAL.checksum && DATA.seal.rows === SEAL.rows && DATA.seal.total_implied_usd === SEAL.total_implied_usd);
+const SEAL_OK = !SEAL_REF || (DATA.seal.checksum === SEAL_REF.checksum && DATA.seal.rows === SEAL_REF.rows && DATA.seal.total_implied_usd === SEAL_REF.total_implied_usd);
 
 const st = { tab: 'radar', view: 'board', sliders: false, ev: true, tier: 'all', verdict: 'all', macro: 'all', q: '', sort: 'rank', dir: 1, sel: DATA.rows[0]?.slug || null, cmp: [], cap: DATA.params.userCapital, share: DATA.params.airdropSharePct, act: DATA.params.activeTvlSharePct, ow: DATA.params.oddsWeight };
 
 (function parseHash() {
- const p = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+ const raw = (location.hash || '').replace(/^#/, '');
+ if (!raw) return;
+ const p = new URLSearchParams(raw);
  ['tab', 'view', 'tier', 'verdict', 'macro', 'sort'].forEach((k) => { if (p.get(k)) st[k] = p.get(k); });
  if (p.get('sliders') === '1') st.sliders = true;
  if (p.get('ev') === '0') st.ev = false;
- if (p.get('dir')) st.dir = +p.get('dir') || -1;
+ if (p.get('dir')) st.dir = Number(p.get('dir')) || -1;
  if (p.get('p')) { st.sel = p.get('p'); if (!p.get('view')) st.view = 'split'; }
  if (p.get('cmp')) st.cmp = p.get('cmp').split(',').filter(Boolean).slice(0, 3);
 })();
@@ -49,8 +52,8 @@ const btn = (c, t, fn) => el('button', { class: c, text: t, onclick: fn });
 const tbl = (title, meta, heads, rows) => div('pn', div('ph', spn('ptl', title), spn('pm', meta)), div('tw', el('table', { class: 'rt' }, el('thead', null, el('tr', null, heads)), el('tbody', null, rows))));
 
 const curP = () => ({ userCapital: st.cap, airdropSharePct: st.share, activeTvlSharePct: st.act, oddsWeight: st.ow });
-const livePlan = (r) => MODEL.buildFarmPlan({ name: r.name, tvl_usd: r.tvl_usd, category: r.category, chains: r.chains, change_7d: r.change_7d }, r.implied_value_usd, r.launch_odds, r.age_days, curP());
-const liveEcon = (r) => MODEL.computeFarmEconomics({ tvl_usd: r.tvl_usd, category: r.category, chains: r.chains, change_7d: r.change_7d }, r.implied_value_usd, r.launch_odds, r.age_days, curP());
+const livePlan = (r) => MODEL.buildFarmPlan({ name: r.name, tvl_usd: r.tvl_usd, category: r.category, chains: r.chains, change_7d: r.change_7d }, r.conditional_mcap_usd, r.launch_odds, r.age_days, curP());
+const liveEcon = (r) => MODEL.computeFarmEconomics({ tvl_usd: r.tvl_usd, category: r.category, chains: r.chains, change_7d: r.change_7d }, r.conditional_mcap_usd, r.launch_odds, r.age_days, curP());
 const vBg = (v) => spn(`bg ${v === 'FARM' ? 'b-fm' : (v === 'SELECTIVE' ? 'b-sl' : (v === 'WAIT' ? 'b-wt' : 'b-ps'))}`, v);
 const tBg = (t) => t === 'watchlist' ? spn('bg b-wl', 'WL') : (t === 'off_wl_large' ? spn('bg b-of', 'OFF-WL') : spn('bg b-ea', 'EARLY'));
 const stP = (s) => spn(`sp ${s === 'kept' ? 'sp-k' : (s === 'rejected' ? 'sp-r' : 'sp-b')}`, s);
@@ -59,7 +62,7 @@ function dl(name, mime, text) {
  Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name }).click();
 }
 function exportCsv() {
- const ks = ['rank', 'slug', 'name', 'tier', 'category', 'tvl_usd', 'change_7d', 'age_days', 'launch_odds', 'implied_value_usd'];
+ const ks = ['rank', 'slug', 'name', 'tier', 'category', 'tvl_usd', 'change_7d', 'age_days', 'conditional_mcap_usd', 'launch_odds', 'implied_value_usd'];
  dl('meridian-radar.csv', 'text/csv', [`${ks.join(',')},verdict,net_per_hour`, ...DATA.rows.map((r) => [...ks.map((k) => (typeof r[k] === 'string' && r[k].includes(' ') ? `"${r[k]}"` : (r[k] ?? ''))), r.econ.verdict, r.econ.net_per_hour].join(','))].join('\n'));
 }
 
@@ -84,11 +87,11 @@ function renderSizeSvg(sel, W, H) {
  const tk = (x1, y1, x2, y2, tx, ty, an, v) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e6dfd1"/><text x="${tx}" y="${ty}" text-anchor="${an}" font-size="8.6" fill="#717d8e" font-family="monospace">${fmtUsd(v)}</text>`;
  [1e7, 1e8, 1e9, 1e10].forEach((v) => { const x = sx(v); o.push(tk(x, pT, x, H - pB, x, H - 5, 'middle', v)); });
  [1e6, 1e7, 1e8, 1e9, 1e10].forEach((v) => { const y = sy(v); o.push(tk(pL, y, W - pR, y, pL - 5, +y + 3, 'end', v)); });
- const ca = sel ? ((vm.macEffects[sel.macro] || 0) + (vm.catEffects[sel.category] || 0)) : 0, fit = (x) => Math.exp(vm.intercept + vm.tvlSlope * (Math.log(x) - vm.muLt) + ca);
+ const ca = sel ? (vm.catEffects[sel.category] || 0) : 0, fit = (x) => Math.exp(vm.intercept + vm.tvlSlope * (Math.log(x) - vm.muLt) + ca);
  o.push(`<line x1="${sx(1.2e7)}" y1="${sy(fit(1.2e7))}" x2="${sx(8e9)}" y2="${sy(fit(8e9))}" stroke="#b46218" stroke-width="2" stroke-dasharray="5,3"/>`);
  peers.forEach((p) => { const s = sel && p.category === sel.category; o.push(`<circle cx="${sx(p.tvl_usd)}" cy="${sy(p.mcap_usd)}" r="${s ? 3.5 : 2.1}" fill="${s ? '#0c6b50' : '#94a3b8'}" opacity="${s ? .88 : .42}"/>`); });
- if (sel) { const px = sx(sel.tvl_usd), pyL = sy(sel.iv_p25), pyH = sy(sel.iv_p75), pyM = sy(sel.implied_value_usd); o.push(`<line x1="${px}" y1="${pyH}" x2="${px}" y2="${pyL}" stroke="#b46218" stroke-width="2"/><circle cx="${px}" cy="${pyM}" r="4.5" fill="#b46218" stroke="#fffdf9" stroke-width="1.5"/><text x="${Math.min(W - 90, +px + 7)}" y="${+pyM + 3}" font-size="9" font-weight="700" fill="#b46218">${sel.name}</text>`); }
- return o.join('') + `<text x="${pL + 4}" y="${pT + 9}" font-size="8.6" fill="#4f5b6b">${vm.n} Pure DeFi Comps: Huber MCap ~ TVL^${vm.tvlSlope}${sel ? ` · ${sel.category} (teal) · bar=P25-75` : ''}</text></svg>`;
+ if (sel) { const px = sx(sel.tvl_usd), pyC = sy(sel.conditional_mcap_usd), pyE = sy(sel.implied_value_usd); o.push(`<line x1="${px}" y1="${pyC}" x2="${px}" y2="${pyE}" stroke="#b46218" stroke-width="2"/><circle cx="${px}" cy="${pyC}" r="4.8" fill="#fffdf9" stroke="#b46218" stroke-width="2"/><circle cx="${px}" cy="${pyE}" r="4" fill="#b46218"/><text x="${Math.min(W - 85, +px + 7)}" y="${+pyE + 3}" font-size="9" font-weight="700" fill="#b46218">${sel.name}</text>`); }
+ return o.join('') + `<text x="${pL + 4}" y="${pT + 9}" font-size="8.6" fill="#4f5b6b">94 Clean Comps: Huber MCap ~ TVL^${vm.tvlSlope}${sel ? ` · ${sel.category} (teal) · hollow=MCap, solid=EV` : ''}</text></svg>`;
 }
 
 function renderEvidence(vCnt) {
@@ -104,8 +107,8 @@ function renderEvidence(vCnt) {
   div('k6',
    kpi('Out-of-Sample Miss', `×${vm.wfMiss}`, 'acc', `Walk-fwd (n=${vm.wfTestN}) · Flat ×${vm.flatWf} · LOO ×${vm.looMiss}`),
    kpi('Range Honesty', `${vm.band50}% / ${vm.band80}%`, '', 'Walk-fwd inside conformal 50% / 80% bands'),
-   kpi('TGE Incidence Brier', `${om.cvBrier} / ${om.wfBrier}`, 'grn', `Base ${om.baseBrier} · AUC ${om.cvAuc} / WF ${om.wfAuc}`),
-   kpi('Terms Survived', '4/4 · 5/5', '', 'Value (TVL+Cat+7d+Age) · Survival (both placebos rej.)'),
+   kpi('Token Odds Brier', `${om.cvBrier} / ${om.wfBrier}`, 'grn', `Base ${om.baseBrier} · AUC ${om.cvAuc} / WF ${om.wfAuc}`),
+   kpi('Terms Survived', '4/4 · 5/5', '', 'Value (TVL+Cat+7d+Age) · Odds (both placebos rej.)'),
    kpi('Worth Farming', `${vCnt.FARM} of ${a.ranked_pre_token}`, 'grn', `$25+/hr at $${st.cap} · ${vCnt.SELECTIVE} SEL · ${vCnt.WAIT} WAIT · ${vCnt.PASS} PASS`),
    kpi('Watchlist Covered', `${a.watchlist_count}/${a.watchlist_total}`, '', `+${a.off_wl_large_count} Off-WL ≥$50M + ${a.early_count} Early <$50M`)
   ),
@@ -113,7 +116,7 @@ function renderEvidence(vCnt) {
    div('ac',
     div('eh', spn('kl', `Protocol Accounting · All ${a.total_snapshot} Accounted`), spn('es', `${a.ranked_pre_token} ranked + ${a.live_tokens} live + ${a.excluded_derivatives} set aside = ${a.total_accounted}`)),
     div('stk', sb('s-wl', a.watchlist_count), sb('s-of', a.off_wl_large_count), sb('s-ea', a.early_count), sb('s-qu', a.excluded_derivatives), sb('s-lv', a.live_tokens)),
-    div('elg', lg(a.watchlist_count, ' Watchlist', 'grn'), lg(a.off_wl_large_count, ' Off-WL ≥$50M', 'pur'), lg(a.early_count, ' Early <$50M', 'blu'), lg(a.excluded_derivatives, ` Set aside (${exR.bridge || 0} bridges, ${exR.exchange || 0} CEX, ${exR.liquid_staking_or_btc || 0} LST/BTC, ${(exR.versioned_product || 0) + (exR.wrapped_or_staked || 0) + (exR.tokenized_sibling || 0)} ver/wrap/sib)`, 'acc'), lg(a.clean_comps, ' Pure comps'), lg(a.live_tokens - a.clean_comps, ' Other traded'))
+    div('elg', lg(a.watchlist_count, ' Watchlist', 'grn'), lg(a.off_wl_large_count, ' Off-WL ≥$50M', 'pur'), lg(a.early_count, ' Early <$50M', 'blu'), lg(a.excluded_derivatives, ` Set aside (${exR.bridge || 0} bridges, ${exR.exchange || 0} CEX, ${exR.liquid_staking_or_btc || 0} LST/BTC, ${(exR.versioned_product || 0) + (exR.wrapped_or_staked || 0) + (exR.tokenized_sibling || 0)} ver/wrap/sib)`, 'acc'), lg(a.clean_comps, ' Clean comps'), lg(a.live_tokens - a.clean_comps, ' Other traded'))
    ),
    div('aw', el('b', { text: `Never ranked (${a.excluded_derivatives} set aside; ${a.house_rule_candidates}→${a.ranked_pre_token}): ` }), `${topEx}; plus ${a.extra_leaks_caught} wrapped/BTC/live-sibling leaks (${sibEx}).`)
   ),
@@ -124,17 +127,17 @@ function renderEvidence(vCnt) {
   ].map((t) => spn('', `✓ ${t}`))),
   div('eg',
    div('ec',
-    div('eh', spn('kl', `Value Model · ${vm.n} Pure DeFi Comps (LOO + WF)`), spn('es acc', `LOO ×${vm.looMiss} · WF ×${vm.wfMiss}`)),
+    div('eh', spn('kl', 'Value Model · 94 Clean Comps (LOO + WF)'), spn('es acc', `WF ×${vm.wfMiss}`)),
     el('table', { class: 'et' }, el('thead', null, el('tr', null, [th('Term'), th('LOO', 'r'), th('WF', 'r'), th('Gate', 'r')])), el('tbody', null, vm.ablation.map((x) => el('tr', { class: x.name.includes('seasoning') ? 'hi' : '' }, [td(x.name), td(`×${x.loo_miss}`, 'r'), td(`×${x.wf_miss}`, 'r'), el('td', { class: 'r' }, stP(x.status))]))))
    ),
    div('ec',
-    div('eh', spn('kl', `24m Survival TGE Hazard · ${om.n} Peers`), spn('es', `AUC ${om.cvAuc}/${om.wfAuc}`)),
+    div('eh', spn('kl', `Token Odds · ${om.n} Symmetric Peers`), spn('es', `AUC ${om.cvAuc}/${om.wfAuc}`)),
     el('table', { class: 'et' }, el('thead', null, el('tr', null, [th('Term'), th('Brier', 'r'), th('AUC', 'r'), th('WF Brier', 'r'), th('Gate', 'r')])), el('tbody', null, om.ablation.map((x) => el('tr', { class: x.name.includes('Chains') ? 'hi' : '' }, [td(x.name), td(String(x.cvBrier), 'r'), td(String(x.cvAuc), 'r'), td(String(x.wfBrier), 'r'), el('td', { class: 'r' }, stP(x.status))]))))
    ),
    div('ec',
-    div('eh', spn('kl', 'Range Honesty & Incidence Calibration'), spn('es', `${vm.band50}%/${vm.band80}%`)),
+    div('eh', spn('kl', 'Range Honesty & Odds Calibration'), spn('es', `${vm.band50}%/${vm.band80}%`)),
     div('', om.buckets.map((b) => div('cr', spn('', b.range), div('cb', div('ctk', el('div', { class: 'cp', style: `width:${Math.round(b.pred * 100)}%` })), div('ctk', el('div', { class: 'ca', style: `width:${Math.round(b.actual * 100)}%` }))), spn('', `${fmtPct(b.pred)}→${fmtPct(b.actual)}`)))),
-    el('div', { class: 'ks', style: 'margin-top:4px', text: `Implied Value = TVL^${vm.tvlSlope} × Sector/Cat × 7d × Seasoning. Farm EV weights pool by Kaplan-Meier 24m TGE hazard [F(t+2y)-F(t)]/[1-F(t)].` })
+    el('div', { class: 'ks', style: 'margin-top:4px', text: `EV = Cond. MCap (TVL^${vm.tvlSlope} + Cat) × Launch Odds (Age+TVL+7d+Cat+Chains). Conformal 50%/80% bands cover ${vm.band50}%/${vm.band80}% walk-forward; 250x bootstrap refits rank CIs.` })
    )
   )
  );
@@ -151,9 +154,9 @@ function renderDetail(row) {
  return el('aside', { class: 'pn' },
   div('dh', div('', el('h2', { text: row.name }), div('ds', `#${row.rank} [90% CI #${row.rank_p10}-#${row.rank_p90}] · Records no token (${fmtRun(row.age_days)}) · 7d ${fmtChg(row.change_7d)} · ${row.category}`)), el('div', { style: 'display:flex;gap:6px;align-items:center' }, vBg(e.verdict), btn('cb2', '✕', () => { st.view = 'board'; render(); }))),
   div('dy',
-   div('mg', mB('Implied Token Value', fmtUsd(row.implied_value_usd), `P25-75: ${fmtUsd(row.iv_p25)}-${fmtUsd(row.iv_p75)}`), mB('Conformal P10-P90', `${fmtUsd(row.iv_p10)}-${fmtUsd(row.iv_p90)}`, `89-comp LOO ×${DATA.valueModel.looMiss}`), mB('24m TGE Hazard', fmtPct(row.launch_odds), `Survival P(T≤t+2y|T>t) · ${be}`)),
-   div('db', el('strong', { text: 'Formula:' }), `TVL ${fmtUsd(row.tvl_base_usd)}`, spn('', '×'), `Cat ${row.cat_mult}x`, spn('', '×'), `7d ${row.chg_mult}x`, spn('', '×'), `Age ${row.age_mult}x`, spn('', '='), el('strong', { style: 'color:var(--acc)', text: fmtUsd(row.implied_value_usd) })),
-   div('', div('sec', `Empirical Peer Size Curve (${DATA.valueModel.n} Pure DeFi Comps)`), el('div', { class: 'sv', html: renderSizeSvg(row, 440, 142) })),
+   div('mg', mB('Implied Launch EV', fmtUsd(row.implied_value_usd), `P25-75: ${fmtUsd(row.iv_p25)}-${fmtUsd(row.iv_p75)}`), mB('Conditional MCap', fmtUsd(row.conditional_mcap_usd), `P10-90 EV: ${fmtUsd(row.iv_p10)}-${fmtUsd(row.iv_p90)}`), mB('Peer Launch Odds', fmtPct(row.launch_odds), `AUC ${DATA.oddsModel.cvAuc} · ${be}`)),
+   div('db', el('strong', { text: 'Formula:' }), `TVL ${fmtUsd(row.tvl_base_usd)}`, spn('', '×'), `Cat ${row.cat_mult}x`, spn('', '×'), `7d ${row.chg_mult}x`, spn('', '×'), `Age ${row.age_mult}x`, spn('', '×'), `${fmtPct(row.launch_odds)} Odds`, spn('', '='), el('strong', { style: 'color:var(--acc)', text: fmtUsd(row.implied_value_usd) })),
+   div('', div('sec', 'Empirical Peer Size Curve (94 Clean Comps)'), el('div', { class: 'sv', html: renderSizeSvg(row, 440, 142) })),
    peers.length ? div('', div('sec', `Nearest Traded ${row.category} Comps`), el('table', { class: 'et' }, el('tbody', null, peers.map((p) => el('tr', null, td(`${p.name} (${p.symbol || 'tok'})`), td(`TVL ${fmtUsd(p.tvl_usd)}`, 'r'), td(`MCap ${fmtUsd(p.mcap_usd)}`, 'r'), td(`${(p.mcap_usd / p.tvl_usd).toFixed(2)}x`, 'r')))))) : null,
    div('', div('sec', `Cost Waterfall ($${st.cap} on ${e.chain} · ${e.hold_days}d · ${e.total_hours}h · ${be})`), div('wf', wfB('Gross EV (Pro-Rata+Tier)', 'g', e.gross_usd, fmtUsd(e.gross_usd)), wfB('Gas + Fees + Net Opp', 'c', e.total_cost_usd, `-${fmtUsd(e.total_cost_usd)}`), wfB(`Net (${fmtHr(e.net_per_hour)})`, e.net_usd >= 0 ? 'p' : 'n', e.net_usd, fmtUsd(e.net_usd)))),
    div('', div('sec', `6-Step Costed Farming Plan (${e.chain} · ${e.chain_tier})`), div('sl', plan.steps.map((s, i) => div('sc', div('st', spn('stl', `${i + 1}. ${s.title}`), spn('sm', `${s.cost} · ${s.time}`)), div('sb2', s.action)))))
@@ -193,14 +196,14 @@ function renderRadarTab() {
    btn('ex', 'CSV', exportCsv), btn('ex', 'JSON', () => dl('board.json', 'application/json', JSON.stringify({ rows: BOARD }, null, 2))),
    div('sg', [['board', 'Board'], ['split', 'Detail']].map((m) => btn(`sgb${st.view === m[0] ? ' on' : ''}`, m[1], () => { st.view = m[0]; render(); })))
   ),
-  st.sliders ? div('sbar', mkSl('Farm Capital', `$${st.cap}`, 250, 15000, 250, st.cap, (v) => { st.cap = v; }), mkSl('Airdrop % Circ. MCap', `${st.share}%`, 5, 30, 1, st.share, (v) => { st.share = v; }), mkSl('Active Farming TVL %', `${st.act}%`, 15, 80, 5, st.act, (v) => { st.act = v; }), mkSl('TGE Hazard Weight', `${st.ow.toFixed(1)}x`, 0, 1.5, .1, st.ow, (v) => { st.ow = v; })) : null
+  st.sliders ? div('sbar', mkSl('Farm Capital', `$${st.cap}`, 250, 15000, 250, st.cap, (v) => { st.cap = v; }), mkSl('Airdrop % Circ. MCap', `${st.share}%`, 4, 25, 1, st.share, (v) => { st.share = v; }), mkSl('Active Farming TVL %', `${st.act}%`, 15, 80, 5, st.act, (v) => { st.act = v; }), mkSl('Launch Odds Weight', `${st.ow.toFixed(1)}x`, 0, 1.5, .1, st.ow, (v) => { st.ow = v; })) : null
  );
 
  const thS = (lbl, key, num) => el('th', { class: `so${num ? ' num' : ''}`, text: lbl + (st.sort === key ? (st.dir > 0 ? ' ▲' : ' ▼') : ''), onclick: () => { if (st.sort === key) st.dir *= -1; else { st.sort = key; st.dir = key === 'rank' ? 1 : -1; } render(); } });
  const table = tbl(
   `Pre-Token Launch Board (${filt.length}/${DATA.rows.length} recording no token)`,
   `TVL ${fmtUsd(DATA.totals.ranked_tvl_usd)} · Implied ${fmtUsd(DATA.totals.ranked_implied_usd)} · Click row for peer comps & 6-step plan`,
-  [thS('Rank [CI]', 'rank'), th('Protocol (No Token)'), thS('TVL', 'tvl_usd', 1), thS('7d Δ', 'change_7d', 1), thS('No-Token Run', 'age_days', 1), thS('24m TGE', 'launch_odds', 1), thS('Implied Value · P25-75', 'implied_value_usd', 1), !split ? th('Route') : null, thS('Verdict ($/hr)', 'net_per_hour', 1)],
+  [thS('Rank [CI]', 'rank'), th('Protocol (No Token)'), thS('TVL', 'tvl_usd', 1), thS('7d Δ', 'change_7d', 1), thS('No-Token Run', 'age_days', 1), thS('Odds', 'launch_odds', 1), !split ? thS('If Launches', 'conditional_mcap_usd', 1) : null, thS('Implied EV · P25-75', 'implied_value_usd', 1), !split ? th('Route') : null, thS('Verdict ($/hr)', 'net_per_hour', 1)],
   filt.slice(0, 120).map(({ r, e }) => {
    const inC = st.cmp.includes(r.slug), cCls = r.change_7d == null ? 'cna' : (r.change_7d >= 0 ? 'cp2' : 'cn2');
    return el('tr', { class: selRow && selRow.slug === r.slug && split ? 'sel' : '', onclick: () => { st.sel = r.slug; st.view = 'split'; render(); } },
@@ -208,6 +211,7 @@ function renderRadarTab() {
     el('td', null, div('pc', div('pt', spn('pn2', r.name), tBg(r.tier), btn(`cb2${inC ? ' on' : ''}`, inC ? '✓Cmp' : '+Cmp', (ev) => toggleCmp(r.slug, ev))), div('pch', `${r.category} · ${(r.chains || []).slice(0, 3).join(', ')}`))),
     td(fmtUsd(r.tvl_usd), 'num'), td(fmtChg(r.change_7d), `num ${cCls}`), td(fmtRun(r.age_days), 'num'),
     el('td', { class: 'num' }, div('oc', div('ot', el('div', { class: 'of', style: `width:${Math.round(r.launch_odds * 100)}%` })), spn('', fmtPct(r.launch_odds)))),
+    !split ? td(fmtUsd(r.conditional_mcap_usd), 'num') : null,
     el('td', { class: 'num' }, div('vs', spn('vm', fmtUsd(r.implied_value_usd)), renderWhisker(r), spn('vr', `${fmtUsd(r.iv_p25)}-${fmtUsd(r.iv_p75)}`))),
     !split ? td(e.chain, 'pch') : null,
     el('td', { class: 'num' }, div('vc', vBg(e.verdict), spn('vh', fmtHr(e.net_per_hour))))
@@ -232,8 +236,9 @@ function renderLedgerTab() {
 function renderCompsTab() {
  const vm = DATA.valueModel;
  return div('',
-  div('pn', div('ph', spn('ptl', `Size Curve · ${vm.n} Pure Comps (Huber b=${vm.tvlSlope})`), spn('pm', `LOO ×${vm.looMiss} · WF ×${vm.wfMiss} vs Flat ×${vm.flatWf}`)), el('div', { style: 'padding:10px', html: renderSizeSvg(null, 900, 240) })),
-  tbl(`Pure Traded DeFi Comps (${vm.peerPoints.length})`, 'Non-Bridge, Non-CEX, Non-LST, Non-Wrapper comps', [th('Protocol'), th('Category'), th('TVL', 'num'), th('MCap', 'num'), th('LOO Pred', 'num')],
+  div('pn', div('ph', spn('ptl', `Size Curve · ${vm.n} Clean Comps (Huber b=${vm.tvlSlope})`), spn('pm', `LOO ×${vm.looMiss} · WF ×${vm.wfMiss} vs Flat ×${vm.flatWf}`)), el('div', { style: 'padding:10px', html: renderSizeSvg(null, 900, 240) })),
+  el('div', { style: 'height:10px' }),
+  tbl(`Clean Traded Comps (${vm.peerPoints.length})`, 'Non-Bridge, Non-CEX, Non-LST DeFi comps', [th('Protocol'), th('Category'), th('TVL', 'num'), th('MCap', 'num'), th('LOO Pred', 'num')],
    vm.peerPoints.slice().sort((a, b) => b.mcap_usd - a.mcap_usd).slice(0, 40).map((p) => el('tr', null, td(`${p.name} (${p.symbol || 'tok'})`), td(p.category || 'Other'), td(fmtUsd(p.tvl_usd), 'num'), td(fmtUsd(p.mcap_usd), 'num'), td(fmtUsd(p.pred_usd), 'num'))))
  );
 }
@@ -244,7 +249,7 @@ function render() {
  rootEl.appendChild(el('header', { class: 'mh' },
   div('br', spn('bm', 'M'), div('', el('h1', { text: 'Meridian Token Launch Radar' }), div('bs', 'Pre-token protocols ranked by empirical launch value — refitted live in your browser'))),
   div('mr', spn('mp', `Snapshot ${DATA.meta.as_of}`), spn('mp ok', `${a.total_accounted}/${a.total_snapshot} Verified · Seal ${DATA.seal.checksum}`),
-   el('nav', { class: 'nt' }, [['radar', 'Board & Proof'], ['comps', `${DATA.valueModel.n} Pure Comps`], ['ledger', '758 Ledger']].map((t) => btn(`nb${st.tab === t[0] ? ' on' : ''}`, t[1], () => { st.tab = t[0]; render(); }))))
+   el('nav', { class: 'nt' }, [['radar', 'Board & Proof'], ['comps', '94 Clean Comps'], ['ledger', '758 Ledger']].map((t) => btn(`nb${st.tab === t[0] ? ' on' : ''}`, t[1], () => { st.tab = t[0]; render(); }))))
  ));
  rootEl.appendChild(el('main', { id: 'main-workspace', class: 'pb' }, st.tab === 'radar' ? renderRadarTab() : (st.tab === 'comps' ? renderCompsTab() : renderLedgerTab())));
 }
